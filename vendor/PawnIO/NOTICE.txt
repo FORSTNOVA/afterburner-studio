@@ -1,0 +1,5 @@
+IntelMSR.bin is the unmodified signed IntelMSR module from PawnIO.Modules 0.2.12.
+Source and build files: https://github.com/namazso/PawnIO.Modules/tree/0.2.12
+Release archive: https://github.com/namazso/PawnIO.Modules/releases/tag/0.2.12
+Module SHA-256: 30a5a302283de1e080dfee99e686eca91d7e53e911095cb91a320fb961f1ce12
+License: see COPYING. Driver and PawnIOLib are provided by the official PawnIO installation.

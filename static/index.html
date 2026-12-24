@@ -1,0 +1,566 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Afterburner Studio · 本地硬件与 OSD 工作站</title>
+  <link rel="stylesheet" href="app.css">
+</head>
+<body>
+  <div class="app-shell">
+    <!-- 顶部状态栏 -->
+    <header class="topbar">
+      <div class="topbar-brand">
+        <div class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 2v4M12 18v4M4.93 4.93l2.83 2.83M16.24 16.24l2.83 2.83M2 12h4M18 12h4M4.93 19.07l2.83-2.83M16.24 7.76l2.83-2.83"/>
+            <circle cx="12" cy="12" r="3"/>
+          </svg>
+        </div>
+        <div class="brand-text">
+          <h1>Afterburner Studio</h1>
+          <span class="brand-sub">本地硬件监控与 RTSS OSD 工作站</span>
+        </div>
+      </div>
+
+      <div class="topbar-status" aria-label="系统运行状态">
+        <span id="badge-afterburner" class="status-pill pill-muted">
+          <i class="status-dot"></i>
+          <span>Afterburner: 加载中</span>
+        </span>
+        <span id="badge-rtss" class="status-pill pill-muted">
+          <i class="status-dot"></i>
+          <span>RTSS: 加载中</span>
+        </span>
+        <span id="badge-admin" class="status-pill pill-muted">
+          <i class="status-dot"></i>
+          <span>权限: 检测中</span>
+        </span>
+        <span id="badge-revision" class="status-pill pill-mono" title="配置修订版本">
+          版本: --
+        </span>
+      </div>
+
+      <div class="topbar-actions">
+        <div class="restart-options" title="保存配置后自动重启选中进程">
+          <label class="check-chip">
+            <input type="checkbox" id="opt-restart-rtss">
+            <span>重启 RTSS</span>
+          </label>
+          <label class="check-chip">
+            <input type="checkbox" id="opt-restart-ab">
+            <span>重启 Afterburner</span>
+          </label>
+        </div>
+        <div class="action-buttons">
+          <button type="button" id="btn-refresh" class="btn btn-ghost" title="重新从本地读取配置">
+            刷新
+          </button>
+          <button type="button" id="btn-reset" class="btn btn-ghost" disabled title="撤销全部未保存修改">
+            撤销
+          </button>
+          <button type="button" id="btn-save" class="btn btn-primary" disabled>
+            <span id="btn-save-label">保存并应用</span>
+            <span id="dirty-count" class="dirty-badge hidden">0</span>
+          </button>
+        </div>
+      </div>
+    </header>
+
+    <!-- 全局提示/错误横幅区域 -->
+    <div id="banner-stack" class="banner-stack" aria-live="polite">
+      <div id="banner-admin" class="banner banner-warn hidden" role="alert">
+        <strong class="banner-title">权限受限</strong>
+        <span class="banner-msg">当前为普通模式。要写入配置，请运行 start_admin.bat。</span>
+      </div>
+      <div id="banner-error" class="banner banner-error hidden" role="alert">
+        <strong class="banner-title">操作错误</strong>
+        <span id="banner-error-msg" class="banner-msg"></span>
+        <button type="button" id="btn-retry-state" class="btn btn-sm btn-danger-outline hidden">重试加载</button>
+        <button type="button" id="btn-dismiss-error" class="banner-close" aria-label="关闭错误提示">×</button>
+      </div>
+      <div id="banner-success" class="banner banner-ok hidden" role="status">
+        <strong class="banner-title">操作完成</strong>
+        <span id="banner-success-msg" class="banner-msg"></span>
+        <button type="button" id="btn-dismiss-success" class="banner-close" aria-label="关闭成功提示">×</button>
+      </div>
+    </div>
+
+    <!-- 实时硬件遥测条 -->
+    <section class="telemetry-panel" aria-label="实时硬件遥测">
+      <div class="telemetry-header">
+        <div class="telemetry-title-group">
+          <h2 class="section-label">实时 GPU 遥测</h2>
+          <span id="telemetry-gpu-name" class="gpu-name-tag">等待遥测数据…</span>
+          <div id="telemetry-gpu-tabs" class="gpu-tabs hidden" role="tablist" aria-label="选择 GPU"></div>
+        </div>
+        <div class="telemetry-meta">
+          <span id="telemetry-status-pill" class="status-pill pill-muted">
+            <i class="status-dot"></i>
+            <span>遥测初始化…</span>
+          </span>
+          <span id="telemetry-updated" class="mono-muted">上次更新: --</span>
+        </div>
+      </div>
+      <div id="telemetry-error-bar" class="telemetry-error-bar hidden" role="alert"></div>
+      <div class="metrics-grid" id="telemetry-metrics">
+        <div class="metric-card">
+          <div class="metric-head">
+            <span class="metric-label">核心温度</span>
+            <span id="metric-temp" class="metric-value">--</span>
+          </div>
+          <div class="metric-bar"><div id="bar-temp" class="metric-bar-fill fill-temp"></div></div>
+        </div>
+        <div class="metric-card">
+          <div class="metric-head">
+            <span class="metric-label">GPU 占用</span>
+            <span id="metric-usage" class="metric-value">--</span>
+          </div>
+          <div class="metric-bar"><div id="bar-usage" class="metric-bar-fill fill-teal"></div></div>
+        </div>
+        <div class="metric-card">
+          <div class="metric-head">
+            <span class="metric-label">核心频率</span>
+            <span id="metric-core" class="metric-value">--</span>
+          </div>
+          <div class="metric-sub">GPU Core Clock</div>
+        </div>
+        <div class="metric-card">
+          <div class="metric-head">
+            <span class="metric-label">显存频率</span>
+            <span id="metric-memory" class="metric-value">--</span>
+          </div>
+          <div class="metric-sub">Memory Clock</div>
+        </div>
+        <div class="metric-card">
+          <div class="metric-head">
+            <span class="metric-label">实时功耗 / 上限</span>
+            <span id="metric-power" class="metric-value">--</span>
+          </div>
+          <div class="metric-sub" id="metric-limit-sub">功耗上限: --</div>
+        </div>
+        <div class="metric-card">
+          <div class="metric-head">
+            <span class="metric-label">风扇转速</span>
+            <span id="metric-fan" class="metric-value">--</span>
+          </div>
+          <div class="metric-bar"><div id="bar-fan" class="metric-bar-fill fill-cyan"></div></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 主工作区：左侧控制面板 + 右侧 16:9 实时预览 -->
+    <main class="workspace-grid" inert>
+      <div class="workspace-main">
+<h2 class="section-label">监控项与图表 <span id="tab-badge-sources" class="tab-count"></span></h2>
+
+        <!-- TAB 1: 监控项与 OSD 布局 -->
+        <section id="panel-sources" class="card control-panel">
+          <!-- Afterburner 全局 OSD 设置 -->
+          <div class="subbar-settings">
+            <div class="setting-inline">
+              <label for="setting-osd-layout">OSD 布局 (OSDLayout)</label>
+              <select id="setting-osd-layout" class="input-select">
+                <option value="" disabled>未配置</option>
+                <option value="0">0 · 经典布局</option>
+                <option value="1">1 · 现代布局</option>
+              </select>
+            </div>
+            <label class="switch-field">
+              <input type="checkbox" id="setting-show-osd-time">
+              <span class="switch-track"></span>
+              <span class="switch-text">显示 OSD 系统时间 (ShowOSDTime)</span>
+            </label>
+          </div>
+
+          <!-- 搜索与 5 分类筛选 -->
+          <div class="sources-toolbar">
+            <div class="search-box">
+              <svg class="search-icon" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2">
+                <circle cx="11" cy="11" r="7"/>
+                <path d="M20 20l-3.5-3.5"/>
+              </svg>
+              <input type="search" id="source-search" class="input-text" placeholder="搜索监控项名称、标识或分组…">
+            </div>
+            <div class="filter-pills" id="source-filters" role="group" aria-label="监控项分类筛选">
+              <button type="button" class="filter-pill active" data-filter="all">全部 <span class="pill-n" data-count="all">0</span></button>
+              <button type="button" class="filter-pill" data-filter="osd">已启用 OSD <span class="pill-n" data-count="osd">0</span></button>
+              <button type="button" class="filter-pill" data-filter="GPU">GPU <span class="pill-n" data-count="GPU">0</span></button>
+              <button type="button" class="filter-pill" data-filter="CPU">CPU <span class="pill-n" data-count="CPU">0</span></button>
+              <button type="button" class="filter-pill" data-filter="系统">帧率与系统 <span class="pill-n" data-count="系统">0</span></button>
+            </div>
+          </div>
+
+          <p id="benchmark-hint" class="benchmark-hint hidden" role="status"></p>
+          <div class="sources-table-head" aria-hidden="true">
+            <span>排序</span>
+            <span>OSD</span>
+            <span>监控项 / 状态</span>
+            <span>显示模式</span>
+            <span>图表颜色</span>
+            <span>分组 (Group)</span>
+          </div>
+
+          <div id="sources-list" class="sources-list">
+            <div class="empty-state">正在加载监控项配置…</div>
+          </div>
+        </section>
+
+
+      </div>
+
+      <!-- 右侧：16:9 实时 OSD 模拟预览 -->
+      <aside class="workspace-preview" aria-label="16:9 OSD 实时预览">
+        <div class="card preview-card">
+          <div class="preview-header">
+            <div>
+              <h2 class="preview-title">16:9 OSD 实时预览</h2>
+              <span class="sim-badge">模拟视图 · 示例数值（非实时传感器）</span>
+            </div>
+            <div class="preview-meta">
+              <span id="preview-anchor-summary" class="mono-muted">锚点: --</span>
+            </div>
+          </div>
+
+          <div class="preview-stage" id="preview-stage">
+            <div class="preview-grid-bg" aria-hidden="true"></div>
+            <div class="preview-scanline" aria-hidden="true"></div>
+
+            <div id="preview-osd-disabled" class="preview-disabled-tag hidden">RTSS OSD 当前已关闭 (EnableOSD = 0)</div>
+            <div id="preview-osd-box" class="osd-overlay">
+              <div id="preview-osd-clock" class="osd-clock hidden"></div>
+              <div id="preview-osd-groups" class="osd-groups"></div>
+              <div id="preview-frametime-wrap" class="osd-ft-wrap hidden">
+                <div class="osd-ft-label">
+                  <span>FRAMETIME (模拟)</span>
+                  <span id="preview-ft-val">6.9 ms</span>
+                </div>
+                <canvas id="preview-ft-canvas" class="osd-ft-canvas"></canvas>
+              </div>
+            </div>
+          </div>
+
+          <div class="preview-footer">
+            <div class="preview-stat">
+              <span class="stat-k">生效源的 OSD 项</span>
+              <span id="preview-enabled-count" class="stat-v">0</span>
+            </div>
+            <div class="preview-stat">
+              <span class="stat-k">布局模式</span>
+              <span id="preview-layout-label" class="stat-v">--</span>
+            </div>
+            <div class="preview-stat">
+              <span class="stat-k">缩放倍率</span>
+              <span id="preview-zoom-label" class="stat-v">--</span>
+            </div>
+            <div class="preview-stat">
+              <span class="stat-k">帧率上限</span>
+              <span id="preview-limit-label" class="stat-v">--</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- TAB 2: RTSS 叠层参数 -->
+        <section id="panel-rtss" class="card control-panel">
+          <div class="rtss-sections">
+            <!-- 0. 软件判定与排除名单 -->
+            <div class="rtss-group exclusions-panel" id="rtss-exclusions-panel">
+              <div class="group-title-row">
+                <h3 class="group-title">RTSS 软件判定与排除名单</h3>
+                <button type="button" id="btn-refresh-exclusions" class="btn btn-sm btn-ghost">刷新运行进程</button>
+              </div>
+              <p class="field-hint">屏蔽后，RTSS 会跳过该进程，避免桌面窗口误显 OSD。名单单独保存，重启 RTSS 后生效。</p>
+
+              <div id="exclusions-readonly-notice" class="banner banner-warn hidden" role="status">
+                <span class="banner-msg">当前为只读模式。要修改名单，请通过 start_admin.bat 启动。</span>
+              </div>
+              <div id="exclusions-error" class="banner banner-error hidden" role="alert">
+                <span id="exclusions-error-msg" class="banner-msg"></span>
+                <button type="button" id="btn-retry-exclusions" class="btn btn-sm btn-danger-outline">刷新重试</button>
+              </div>
+              <div id="exclusions-status" class="banner banner-ok hidden" role="status"></div>
+
+              <label class="check-chip">
+                <input type="checkbox" id="rtss-exclusions-restart" checked>
+                <span>修改后自动重启 RTSS 生效</span>
+              </label>
+
+              <form id="exclusions-manual-form" class="field-card" novalidate>
+                <label class="field-label" for="exclusions-manual-input">手动输入进程名（可省略 .exe）</label>
+                <div class="exclusions-manual-row">
+                  <input type="text" id="exclusions-manual-input" class="input-text" placeholder="例如 smartvpn_windows.exe" autocomplete="off">
+                  <button type="submit" id="btn-add-manual-exclusion" class="btn btn-sm btn-primary">添加屏蔽</button>
+                </div>
+              </form>
+
+              <div class="exclusions-block">
+                <div class="group-title-row">
+                  <span class="field-label">运行中进程 <span id="exclusions-candidates-count" class="tab-count">0</span></span>
+                  <button type="button" id="btn-exclude-recommended" class="btn btn-sm btn-primary" disabled>一键屏蔽全部推荐桌面软件</button>
+                </div>
+                <div id="exclusions-candidates-list" class="exclusions-list">
+                  <div class="empty-state">等待加载运行中进程…</div>
+                </div>
+              </div>
+
+              <div class="exclusions-block">
+                <div class="group-title-row">
+                  <span class="field-label">已屏蔽软件 <span id="exclusions-list-count" class="tab-count">0</span></span>
+                </div>
+                <div id="exclusions-current-list" class="exclusions-list">
+                  <div class="empty-state">正在加载已屏蔽软件…</div>
+                </div>
+              </div>
+            </div>
+
+            <!-- 1. 开关控制 -->
+            <div class="rtss-group">
+              <h3 class="group-title">叠层与显示开关</h3>
+              <div class="switch-grid">
+                <label class="switch-card">
+                  <div>
+                    <div class="switch-card-title">显示 RTSS 自带帧率（EnableStat / Show own statistics）</div>
+                    <div class="switch-card-sub">仅由 RTSS 独立显示基础 FPS（若已用 Afterburner 显示 FPS，通常无需重复开启）。</div>
+                  </div>
+                  <span class="switch-control">
+                    <input type="checkbox" data-rtss-bool="EnableStat">
+                    <span class="switch-track"></span>
+                  </span>
+                </label>
+                <label class="switch-card">
+                  <div>
+                    <div class="switch-card-title">启用 OSD 叠层</div>
+                    <div class="switch-card-sub">EnableOSD</div>
+                  </div>
+                  <span class="switch-control">
+                    <input type="checkbox" data-rtss-bool="EnableOSD">
+                    <span class="switch-track"></span>
+                  </span>
+                </label>
+                <label class="switch-card">
+                  <div>
+                    <div class="switch-card-title">文字阴影 / 描边</div>
+                    <div class="switch-card-sub">EnableBgnd</div>
+                  </div>
+                  <span class="switch-control">
+                    <input type="checkbox" data-rtss-bool="EnableBgnd">
+                    <span class="switch-track"></span>
+                  </span>
+                </label>
+                <label class="switch-card">
+                  <div>
+                    <div class="switch-card-title">背景色块填充</div>
+                    <div class="switch-card-sub">EnableFill</div>
+                  </div>
+                  <span class="switch-control">
+                    <input type="checkbox" data-rtss-bool="EnableFill">
+                    <span class="switch-track"></span>
+                  </span>
+                </label>
+                <label class="switch-card">
+                  <div>
+                    <div class="switch-card-title">整数帧率显示</div>
+                    <div class="switch-card-sub">IntegerFramerate</div>
+                  </div>
+                  <span class="switch-control">
+                    <input type="checkbox" data-rtss-bool="IntegerFramerate">
+                    <span class="switch-track"></span>
+                  </span>
+                </label>
+                <label class="switch-card">
+                  <div>
+                    <div class="switch-card-title">帧时间历史图表</div>
+                    <div class="switch-card-sub">EnableFrametimeHistory</div>
+                  </div>
+                  <span class="switch-control">
+                    <input type="checkbox" data-rtss-bool="EnableFrametimeHistory">
+                    <span class="switch-track"></span>
+                  </span>
+                </label>
+              </div>
+            </div>
+
+            <!-- 2. 颜色设置 -->
+            <div class="rtss-group">
+              <h3 class="group-title">OSD 配色方案</h3>
+              <div class="color-grid">
+                <div class="field-card">
+                  <label class="field-label" for="rtss-color-BaseColor">前景色 (BaseColor)</label>
+                  <div class="color-input-row">
+                    <input type="color" id="rtss-color-BaseColor" data-rtss-color="BaseColor">
+                    <input type="text" class="input-mono" id="rtss-hex-BaseColor" data-rtss-hex="BaseColor" placeholder="#RRGGBB" maxlength="7">
+                  </div>
+                </div>
+                <div class="field-card">
+                  <label class="field-label" for="rtss-color-BgndColor">阴影色 (BgndColor)</label>
+                  <div class="color-input-row">
+                    <input type="color" id="rtss-color-BgndColor" data-rtss-color="BgndColor">
+                    <input type="text" class="input-mono" id="rtss-hex-BgndColor" data-rtss-hex="BgndColor" placeholder="#RRGGBB" maxlength="7">
+                  </div>
+                </div>
+                <div class="field-card">
+                  <label class="field-label" for="rtss-color-FillColor">填充背景色 (FillColor)</label>
+                  <div class="color-input-row">
+                    <input type="color" id="rtss-color-FillColor" data-rtss-color="FillColor">
+                    <input type="text" class="input-mono" id="rtss-hex-FillColor" data-rtss-hex="FillColor" placeholder="#RRGGBB" maxlength="7">
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- 3. 位置与锚点 -->
+            <div class="rtss-group">
+              <div class="group-title-row">
+                <h3 class="group-title">屏幕位置与四角锚点</h3>
+                <span class="field-hint">正值锚定左/上，负值锚定右/下</span>
+              </div>
+              <div class="corner-buttons" role="group" aria-label="四角快速定位">
+                <button type="button" class="btn btn-corner" data-corner="tl">↖ 左上 (16, 16)</button>
+                <button type="button" class="btn btn-corner" data-corner="tr">↗ 右上 (-16, 16)</button>
+                <button type="button" class="btn btn-corner" data-corner="bl">↙ 左下 (16, -16)</button>
+                <button type="button" class="btn btn-corner" data-corner="br">↘ 右下 (-16, -16)</button>
+              </div>
+              <div class="position-grid">
+                <div class="field-card">
+                  <div class="field-head">
+                    <label class="field-label" for="rtss-num-PositionX">水平坐标 (PositionX)</label>
+                    <span id="anchor-x-hint" class="anchor-tag">左边缘</span>
+                  </div>
+                  <div class="slider-num-row">
+                    <input type="range" id="rtss-range-PositionX" data-rtss-range="PositionX" min="-960" max="960" step="1">
+                    <input type="number" id="rtss-num-PositionX" data-rtss-num="PositionX" class="input-num" step="1">
+                  </div>
+                </div>
+                <div class="field-card">
+                  <div class="field-head">
+                    <label class="field-label" for="rtss-num-PositionY">垂直坐标 (PositionY)</label>
+                    <span id="anchor-y-hint" class="anchor-tag">上边缘</span>
+                  </div>
+                  <div class="slider-num-row">
+                    <input type="range" id="rtss-range-PositionY" data-rtss-range="PositionY" min="-540" max="540" step="1">
+                    <input type="number" id="rtss-num-PositionY" data-rtss-num="PositionY" class="input-num" step="1">
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- 4. 缩放、坐标空间、刷新与限帧 -->
+            <div class="rtss-group">
+              <h3 class="group-title">渲染与帧率控制</h3>
+              <div class="params-grid">
+                <div class="field-card">
+                  <label class="field-label" for="rtss-num-ZoomRatio">字体缩放 (ZoomRatio)</label>
+                  <input type="number" id="rtss-num-ZoomRatio" data-rtss-num="ZoomRatio" class="input-num full" min="1" max="8" step="1" placeholder="未配置">
+                </div>
+                <div class="field-card">
+                  <label class="field-label" for="rtss-select-CoordinateSpace">坐标空间 (CoordinateSpace)</label>
+                  <select id="rtss-select-CoordinateSpace" data-rtss-select="CoordinateSpace" class="input-select full">
+                    <option value="" disabled>未配置</option>
+                    <option value="0">0 = 帧缓冲坐标（推荐全屏游戏）</option>
+                    <option value="1">1 = 视口坐标</option>
+                  </select>
+                  <span class="field-hint">帧缓冲以整张渲染画面为基准，视口以应用当前绘制的区域为基准。</span>
+                </div>
+                <div class="field-card">
+                  <label class="field-label" for="rtss-num-RefreshPeriod">刷新周期 ms (RefreshPeriod)</label>
+                  <input type="number" id="rtss-num-RefreshPeriod" data-rtss-num="RefreshPeriod" class="input-num full" min="1" step="1" placeholder="未配置">
+                </div>
+                <div class="field-card">
+                  <label class="field-label" for="rtss-num-Limit">帧率上限 FPS (Limit, 0=不限)</label>
+                  <input type="number" id="rtss-num-Limit" data-rtss-num="Limit" class="input-num full" min="0" step="1" placeholder="未配置">
+                </div>
+              </div>
+            </div>
+
+            <!-- 5. 帧时间历史图表参数 -->
+            <div class="rtss-group">
+              <div class="group-title-row">
+                <h3 class="group-title">帧时间历史图表 (Frametime History)</h3>
+                <span class="field-hint">宽高支持负值：负值按字符单位，正值按像素</span>
+              </div>
+              <div class="params-grid three-col">
+                <div class="field-card">
+                  <label class="field-label" for="rtss-num-FrametimeHistoryWidth">图表宽度 (Width)</label>
+                  <input type="number" id="rtss-num-FrametimeHistoryWidth" data-rtss-num="FrametimeHistoryWidth" class="input-num full" step="1" placeholder="如 -32 或 320">
+                  <span id="hint-ft-width" class="unit-sub">--</span>
+                </div>
+                <div class="field-card">
+                  <label class="field-label" for="rtss-num-FrametimeHistoryHeight">图表高度 (Height)</label>
+                  <input type="number" id="rtss-num-FrametimeHistoryHeight" data-rtss-num="FrametimeHistoryHeight" class="input-num full" step="1" placeholder="如 -2 或 64">
+                  <span id="hint-ft-height" class="unit-sub">--</span>
+                </div>
+                <div class="field-card">
+                  <label class="field-label" for="rtss-select-FrametimeHistoryStyle">图表样式 (Style)</label>
+                  <select id="rtss-select-FrametimeHistoryStyle" data-rtss-select="FrametimeHistoryStyle" class="input-select full">
+                    <option value="" disabled>未配置</option>
+                    <option value="0">0 · 折线图 (Line)</option>
+                    <option value="1">1 · 柱状图 (Bars)</option>
+                  </select>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- 更改摘要卡片 -->
+        <div class="card changes-card">
+          <div class="changes-header">
+            <h3 class="group-title">待保存更改摘要</h3>
+            <span id="changes-status" class="mono-muted">无未保存修改</span>
+          </div>
+          <ul id="changes-list" class="changes-list">
+            <li class="changes-empty">编辑监控项、排序或 RTSS 参数后将在此列出变更。</li>
+          </ul>
+        </div>
+      </aside>
+    </main>
+        <!-- TAB 3: 超频配置 (1-5) -->
+        <section id="panel-profiles" class="card control-panel">
+          <div class="profiles-header">
+            <div>
+              <h3 class="group-title">Afterburner 超频配置文件</h3>
+              <p class="field-hint">频率偏移已由 kHz 换算为 MHz 显示；点击“应用配置”将立即向本地 Afterburner 下发切换指令。</p>
+            </div>
+          </div>
+          <div id="profiles-grid" class="profiles-grid">
+            <div class="empty-state">正在加载配置文件…</div>
+          </div>
+          <section id="vf-editor" hidden aria-labelledby="vf-title">
+            <h3 id="vf-title"></h3>
+            <div class="vf-layout">
+              <div class="vf-controls">
+                <div id="vf-fields"></div>
+                <button class="btn" id="vf-zero">重置为厂家默认（归零偏移）</button>
+                <fieldset id="vf-tools"><legend>曲线工具</legend>
+                  <label>整段平移（MHz）<input id="vf-delta" min="-500" max="500" type="number" step="any" value="50" required></label>
+                  <button class="btn" id="vf-shift">平移整条曲线</button>
+                  <label>目标电压（mV）<input id="vf-voltage" type="number" step="any" value="925" required></label>
+                  <label>目标频率（MHz）<input id="vf-frequency" type="number" step="any" value="2850" required></label>
+                  <button class="btn" id="vf-flatten">一键平顶降压</button>
+                  <output id="vf-shift-total"></output>
+                </fieldset>
+              </div>
+              <div class="vf-plot">
+                <label>电压范围 <select id="vf-range"><option value="common">常用区间（700–1200 mV）</option><option value="full">全段（450–1250 mV）</option></select></label>
+                <label><input type="checkbox" id="vf-overlay"> 叠加厂家 [Defaults] 基准曲线</label>
+                <p class="vf-legend">┄ 录制基频　<b id="vf-overlay-key" hidden>━ 厂家默认　</b>　<span>● 当前目标频率</span></p>
+                <svg id="vf-chart" viewBox="0 0 640 330" role="img" aria-label="电压与频率曲线，点击节点后可上下拖动"></svg>
+                <div class="vf-observation"><button id="vf-observe" class="btn">开始观测</button><output id="vf-stats"></output></div>
+                <p id="vf-detail"></p>
+                <label>所选点偏移（MHz） <input id="vf-single" type="number" min="-1500" max="500" step="any" required></label>
+              </div>
+            </div>
+            <div class="vf-save">
+              <span id="vf-status" role="status"></span>
+              <label><input type="checkbox" id="vf-apply"> 保存后立即应用（Afterburner 运行中将重启）</label>
+              <button id="vf-save" class="btn btn-primary">保存 Profile 配置</button>
+              <button id="vf-undo" class="btn">还原此档初始配置</button>
+            </div>
+            <p id="vf-message" role="status"></p>
+          </section>
+        </section>
+  </div>
+
+  <script src="app.js" defer></script>
+</body>
+</html>

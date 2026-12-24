@@ -1,0 +1,41 @@
+# Machine-local settings, collected data and test runs
+/backups/
+/build-qa/
+/logs/
+*.bak
+*.cfg
+*.ini
+*.reg
+*.csv
+*.etl
+*.dmp
+*.log
+.env
+.env.*
+*.pfx
+*.pem
+*.key
+
+# Build outputs and caches
+/build/
+/dist/
+*.spec
+*.exe
+!/vendor/PresentMon/PresentMon.exe
+*.obj
+*.pdb
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+venv/
+
+# Local tools
+.idea/
+.vscode/
+.vs/
+.codex/
+.agents/
+.aws/
+Thumbs.db
+Desktop.ini
