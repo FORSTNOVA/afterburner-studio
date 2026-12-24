@@ -48,7 +48,7 @@ class Switch(Control):
         self.select(not self.variable.get())
 
     def select(self, value):
-        if value != self.variable.get():
+        if self["state"] != "disabled" and value != self.variable.get():
             self.variable.set(value)
             self.command()
 

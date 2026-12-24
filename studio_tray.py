@@ -8,6 +8,8 @@ from tkinter import ttk
 
 ICON = Path(__file__).resolve().parent / "static/studio.ico"
 TITLE = "Afterburner Studio"
+MAIN_TITLE = TITLE + " · 独立版"
+TRAY_TITLE = TITLE + " notification"
 TRAY_MESSAGE = 0x8000 + 41
 SUBCLASS_ID = 1
 LRESULT = c.c_ssize_t
@@ -50,6 +52,28 @@ post=native(user,"PostMessageW",w.BOOL,w.HWND,w.UINT,w.WPARAM,w.LPARAM)
 message_filter=native(user,"ChangeWindowMessageFilterEx",w.BOOL,w.HWND,w.UINT,w.DWORD,c.c_void_p)
 
 
+def first_instance(startup):
+    """Hold a session-local mutex for the GUI process lifetime, never for workers."""
+    kernel = c.WinDLL("kernel32", use_last_error=True)
+    create = native(kernel, "CreateMutexW", w.HANDLE, c.c_void_p, w.BOOL, w.LPCWSTR)
+    handle = create(None, False, r"Local\AfterburnerStudio.Desktop")
+    if not handle:
+        raise c.WinError(c.get_last_error())
+    if c.get_last_error() != 183:  # ERROR_ALREADY_EXISTS
+        return True
+    if not startup:
+        find = native(user, "FindWindowW", w.HWND, w.LPCWSTR, w.LPCWSTR)
+        tray = find("STATIC", TRAY_TITLE)
+        if tray:
+            if not post(tray, TRAY_MESSAGE, 1, 0x202):
+                raise c.WinError(c.get_last_error())
+        else:
+            main = find(None, MAIN_TITLE)
+            if main:
+                foreground(main)
+    return False
+
+
 class StudioTray:
     def __init__(self,root,exit_app):
         self.root,self.exit_app=root,exit_app
@@ -75,7 +99,7 @@ class StudioTray:
         if self.active:
             return
         # Use a native window. Tk's own window procedure must always be dispatched by Tcl.
-        hwnd=create_window(0,"STATIC","Afterburner Studio notification",0x80000000,
+        hwnd=create_window(0,"STATIC",TRAY_TITLE,0x80000000,
                            0,0,0,0,None,None,None,None)
         if not hwnd:
             raise c.WinError(c.get_last_error())

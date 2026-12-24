@@ -4,6 +4,10 @@
 
 **[下载 AfterburnerStudio.exe](https://github.com/FORSTNOVA/afterburner-studio/releases/latest/download/AfterburnerStudio.exe)** · [版本与文件校验](https://github.com/FORSTNOVA/afterburner-studio/releases) · [GPU 功耗模式](GPU功耗模式.md)
 
+## 从 v0.1.0 升级
+
+在托盘图标的右键菜单里选择「退出程序」，再用 [v0.2.0 正式版](https://github.com/FORSTNOVA/afterburner-studio/releases/tag/v0.2.0) 替换旧 EXE。原有监控和叠层设置会保留，显卡档位初始为空，开机自启默认关闭。想保留当前的显卡调校参数，可在「档位与启动」中选择一个空档，点「保存当前」。
+
 ## 第一次使用
 
 1. 在已安装 NVIDIA 显卡驱动的 Windows 电脑上运行 `AfterburnerStudio.exe`。程序会请求管理员权限，用于启动 ETW 帧采集和访问硬件。
@@ -31,6 +35,20 @@
 
 「显卡调校」提供核心和显存偏移、功耗上限、风扇控制、VF 曲线编辑及 OC Scanner。可用操作取决于显卡和驱动。自动扫描会给显卡加负载，并可能替换已有的超频设置。只使用监控功能时无需启动扫描。
 
+## 档位与启动
+
+1. 在「显卡调校」中应用参数并确认稳定。打开「档位与启动」，选择 1 至 5 号档之一，输入名称，点「保存当前」。
+2. 数字按钮只切换预览。点「应用档位」并确认，程序才会写入显卡并核对驱动读回。未应用的输入框数值不会存入档位。请先处理 VF 编辑器的草稿，并等自动扫描结束。
+3. 如需开机自启，在正式 EXE 的「档位与启动」页打开开关，选择「仅监控」或一个已保存的档位，点「保存启动设置」。开机自启默认关闭。关闭时也要保存。
+
+档位保存在当前用户的 `HKCU\Software\AfterburnerStudio\GpuProfiles`，包含 P0 核心与显存偏移、功耗上限、逐点 VF 偏移和各风扇的自动策略或固定目标。档位绑定显卡，切换档位不更改游戏限帧、监控项或叠层设置。
+
+「重命名」只更改名称。「保存当前」会重新读取驱动，覆盖已有档位前会要求确认。覆盖启动档位后，下次登录会应用新参数。删除启动档位前，先更换启动档位或关闭自启并保存。
+
+程序通过 Windows PowerShell 管理当前账户的 [Windows 登录任务](https://learn.microsoft.com/windows/win32/taskschd/logontrigger)。启用后，登录约 10 秒后启动监控并收进托盘。移动 EXE 后请重新保存启动设置。手动打开程序不会自动套用档位。已在托盘时，再次打开 EXE 可恢复主窗口。
+
+**只将验证稳定的档位设为启动档位。** 如需临时跳过自动调校，登录后按住 Shift，直到托盘图标出现。显卡不匹配、缺少节点或参数越界时会停止应用并提示原因。
+
 ## 从源码构建
 
 使用 64 位 Python 3.13（含 Tk）、PyInstaller 和 Visual Studio 的 MSVC x64 C++ 工具链及 Windows SDK。以下命令在项目根目录的 PowerShell 中执行。
@@ -50,6 +68,8 @@ python -X utf8 -m unittest discover -s tests
 ```
 
 第一条命令使用临时构造的 Steam 缓存。完整测试还包含原有网页面板的集成测试，需在默认目录安装 MSI Afterburner 和 RTSS，并提供相应的本地配置及 VF 档位。测试会将配置复制到临时目录。网页面板可通过 `python server.py --open` 单独运行。
+
+单独运行档位和自启测试可使用 `python -X utf8 -m unittest discover -s tests -p "test_*profiles.py"`。这些测试模拟显卡写入和任务注册，不会更改本机调校或开机自启设置。
 
 ## 随附组件
 

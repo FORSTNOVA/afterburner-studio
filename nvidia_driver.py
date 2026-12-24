@@ -226,6 +226,24 @@ class GPU:
         self.call("nvmlDeviceGetPciInfo_v3", self.device, c.byref(pci))
         return pci
 
+    def uuid(self):
+        value = c.create_string_buffer(96)
+        self.call("nvmlDeviceGetUUID", self.device, value, len(value))
+        return value.value.decode("ascii")
+
+    def fan_setting(self, index):
+        policy = self.scalar("nvmlDeviceGetFanControlPolicy_v2", index)
+        if policy == 0:
+            return None  # The current tachometer reading is not a fixed target.
+        if policy == 1:
+            return self.scalar("nvmlDeviceGetTargetFanSpeed", index)
+        raise RuntimeError(f"风扇 {index} 返回未知控制策略 {policy}")
+
+    def fan_limits(self):
+        low, high = U32(), U32()
+        self.call("nvmlDeviceGetMinMaxFanSpeed", self.device, c.byref(low), c.byref(high))
+        return low.value, high.value
+
     def memory_offset(self):
         return MemoryOffset.from_nvml(self.clock(2), self.pci_info())
 
@@ -253,10 +271,9 @@ class GPU:
             if self.scalar("nvmlDeviceGetFanControlPolicy_v2", index) != 0:
                 raise RuntimeError("驱动未恢复自动风扇策略")
         else:
-            low, high = U32(), U32()
-            self.call("nvmlDeviceGetMinMaxFanSpeed", self.device, c.byref(low), c.byref(high))
-            if not low.value <= percent <= high.value:
-                raise ValueError(f"风扇范围 {low.value}–{high.value}%")
+            low, high = self.fan_limits()
+            if not low <= percent <= high:
+                raise ValueError(f"风扇范围 {low}–{high}%")
             self.call("nvmlDeviceSetFanSpeed_v2", self.device, index, percent)
             if self.scalar("nvmlDeviceGetTargetFanSpeed", index) != percent:
                 raise RuntimeError("风扇目标转速读回不一致")
@@ -274,7 +291,7 @@ class GPU:
             lo, hi = self.power_range()
             if not lo <= val <= hi:
                 raise ValueError(f"功耗范围 {lo:g}–{hi:g} W")
-            self.call("nvmlDeviceSetPowerManagementLimit", self.device, val * 1000)
+            self.call("nvmlDeviceSetPowerManagementLimit", self.device, round(val * 1000))
             actual = self.scalar("nvmlDeviceGetPowerManagementLimit") / 1000
         else:
             raise ValueError(f"未知调校项 {kind}")

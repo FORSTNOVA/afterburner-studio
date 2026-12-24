@@ -1,6 +1,6 @@
 """Short-lived NVML transactions. No tuning DLL is loaded in the UI process."""
 import ctypes as c
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 import json
 import os
 from pathlib import Path
@@ -8,6 +8,8 @@ import subprocess
 import sys
 
 from nvidia_driver import ClockOffset, GPU, MemoryOffset, Pci
+
+PROFILE_COMMANDS = ("profile-read", "profile-check", "profile-apply")
 
 
 @dataclass(frozen=True)
@@ -27,6 +29,20 @@ def transaction(command, board, value, index):
         pci = gpu.pci_info()
         if command != "identify" and board != pci.bus_id.decode():
             raise RuntimeError("显卡 PCI 地址已变化，请重新启动程序")
+        if command in PROFILE_COMMANDS:
+            from gpu_profiles import Settings, apply_settings, preflight, snapshot
+            from nvidia_driver import DriverProfiles
+            from vf_driver import VfDevice
+
+            device = VfDevice(DriverProfiles(), gpu)
+            if command == "profile-read":
+                return asdict(snapshot(gpu, device))
+            target = Settings.parse(value)
+            if command == "profile-check":
+                live = snapshot(gpu, device)
+                preflight(gpu, device, live, target)
+                return asdict(live)
+            return asdict(apply_settings(gpu, device, target))
         if command == "memory":
             gpu.set_memory_offset(value)
         elif command in ("core", "power"):
@@ -74,6 +90,9 @@ def request_tuning(command, board, value=None, index=None):
         raise RuntimeError(f"NVML {command} 失败 ({result.returncode}) "
                            f"{result.stdout.decode('utf8')} {result.stderr.decode('utf8', errors='replace')}")
     data = json.loads(result.stdout)
+    if command in PROFILE_COMMANDS:
+        from gpu_profiles import Settings
+        return Settings.parse(data)
     pci = Pci.from_buffer_copy(bytes.fromhex(data["pci"]))
     core = ClockOffset.from_buffer_copy(bytes.fromhex(data["core"]))
     memory = MemoryOffset.from_nvml(ClockOffset.from_buffer_copy(bytes.fromhex(data["memory"])), pci)

@@ -29,7 +29,7 @@ from nvidia_driver import DriverProfiles
 from gpu_monitor import Graphics
 from system_monitor import CpuUsage, physical_memory, private_working_set
 from vf_driver import curve_tables
-from studio_tray import ICON, StudioTray
+from studio_tray import ICON, MAIN_TITLE, StudioTray, first_instance
 from game_surface import GameSurface, TextRun
 from performance_log import PerformanceLog, hardware_readings, log_directory
 from game_sessions import game_groups, process_snapshot
@@ -332,7 +332,7 @@ class Studio:
         self.gpu = Graphics(self.drs)
         self.vf_device = self.gpu.device
         self.curve_editor = None
-        root.title("Afterburner Studio · 独立版")
+        root.title(MAIN_TITLE)
         root.configure(bg=PALETTE["bg"])
         self.scale = max(1.0, root.winfo_fpixels("1i") / 96.0)
         self._configure_styles(root)
@@ -508,6 +508,11 @@ class Studio:
             cpu_trace.write(",".join(columns) + "\n")
         self.layout_overlay()
         self.settings_page.bind("<Map>", lambda _: self._show_settings(card_radius, card_pad_x, card_pad_y))
+        self.profiles_tab = ttk.Frame(book, style="Page.TFrame", padding=(0, round(10 * self.scale), 0, 0))
+        book.add(self.profiles_tab, text=" 档位与启动 ")
+        self.profiles = None
+        self.profiles_tab.bind("<Map>", lambda _: self.action(
+            lambda: self._show_profiles(card_radius, card_pad_x, card_pad_y)))
 
         # Status footer
         footer = RoundedCard(
@@ -544,6 +549,33 @@ class Studio:
             self.monitor_page = MonitorPage(self, card.body, OSD_LABELS)
         else:
             self.monitor_page.refresh()
+
+    def _show_profiles(self, radius, padx, pady):
+        if self.profiles is None:
+            from gpu_profiles import load_slots
+            from profile_manager import ProfileManager
+
+            slots = load_slots()
+            upper = RoundedCard(self.profiles_tab, radius=radius, padx=padx, pady=pady)
+            upper.pack(fill="x", pady=(0, round(10 * self.scale)))
+            lower = RoundedCard(self.profiles_tab, radius=radius, padx=padx, pady=pady)
+            lower.pack(fill="x")
+            self.profiles = ProfileManager(self, upper.body, lower.body, slots)
+        elif not self.profiles.busy and self.profiles.startup is None:
+            self.profiles.query_startup()
+
+    def start_in_tray(self, args):
+        from windows_startup import startup_slot
+
+        number = startup_slot(args)
+        if number is not None:
+            if user32.GetAsyncKeyState(0x10) & 0x8000:  # VK_SHIFT
+                self.status.set("已按住 Shift，本次登录跳过自动应用显卡档位")
+            else:
+                from profile_manager import apply_at_login
+
+                apply_at_login(self, number)
+        self.tray.hide()
 
     def _configure_styles(self, root):
         root.option_add("*TCombobox*Listbox.background", PALETTE["recessed"])
@@ -1183,6 +1215,9 @@ class Studio:
 
 if __name__ == "__main__":
     user32.SetProcessDPIAware()
+    startup = sys.argv[1:2] == ["--startup"]
+    if getattr(sys, "frozen", False) and not first_instance(startup):
+        sys.exit(0)
     root = tk.Tk()
     # Finish measuring the DPI-scaled controls before Windows displays the first frame.
     root.withdraw()
@@ -1193,12 +1228,15 @@ if __name__ == "__main__":
         trace = tempfile.NamedTemporaryFile(mode="w", encoding="utf8", buffering=1, delete=False,
                                             prefix=f"studio-cpu-{os.getpid()}-", suffix=".csv")
     try:
-        Studio(root, cpu_trace=trace)
+        studio = Studio(root, cpu_trace=trace)
     except (OSError, RuntimeError, ValueError, subprocess.SubprocessError) as exc:
         messagebox.showerror("独立版启动失败", str(exc), parent=root)
         raise
     root.update_idletasks()
-    root.deiconify()
+    if startup:
+        studio.action(lambda: studio.start_in_tray(sys.argv[1:]))
+    if not studio.tray.active:
+        root.deiconify()
     try:
         root.mainloop()
     finally:

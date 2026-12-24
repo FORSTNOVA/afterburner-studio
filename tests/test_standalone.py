@@ -21,7 +21,8 @@ class StandaloneTests(unittest.TestCase):
 import sys
 import standalone
 optional = {"vf_editor", "performance_view", "xml.etree.ElementTree", "monitor_page", "metric_catalog",
-            "selection_controls", "metric_table", "tkinter.colorchooser"}
+            "selection_controls", "metric_table", "tkinter.colorchooser", "windows_startup",
+            "gpu_profiles", "profile_page", "profile_manager"}
 assert not optional.intersection(sys.modules), optional.intersection(sys.modules)
 """], cwd=Path(__file__).resolve().parents[1], check=True)
 
