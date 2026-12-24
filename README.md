@@ -4,9 +4,11 @@
 
 **[下载 AfterburnerStudio.exe](https://github.com/FORSTNOVA/afterburner-studio/releases/latest/download/AfterburnerStudio.exe)** · [版本与文件校验](https://github.com/FORSTNOVA/afterburner-studio/releases) · [GPU 功耗模式](GPU功耗模式.md)
 
-## 从 v0.1.0 升级
+## 升级到 v0.2.1
 
-在托盘图标的右键菜单里选择「退出程序」，再用 [v0.2.0 正式版](https://github.com/FORSTNOVA/afterburner-studio/releases/tag/v0.2.0) 替换旧 EXE。原有监控和叠层设置会保留，显卡档位初始为空，开机自启默认关闭。想保留当前的显卡调校参数，可在「档位与启动」中选择一个空档，点「保存当前」。
+在托盘图标的右键菜单里选择「退出程序」，用 [v0.2.1 正式版](https://github.com/FORSTNOVA/afterburner-studio/releases/tag/v0.2.1) 替换原路径的 EXE，再启动程序。原有监控、叠层设置、显卡档位和自启选择都会保留。
+
+如果 v0.2.0 打开「档位与启动」时提示 `Unexpected logon task definition`，升级后请直接打开该页核对自启状态。Windows 可以用账户名或安全标识符（SID）保存[登录触发器的账户](https://learn.microsoft.com/zh-cn/windows/win32/taskschd/logontrigger-userid)。v0.2.1 会按 SID 核对实际账户，同一账户的这两种写法都能识别，无需删除或重建已有任务。
 
 ## 第一次使用
 

@@ -1,12 +1,78 @@
 import json
+import os
 from pathlib import Path
+import subprocess
 import sys
 import unittest
 from unittest.mock import Mock, patch
 
 import profile_manager as manager
 from standalone import Studio
-from windows_startup import Startup, configure, query, startup_slot
+from windows_startup import _TASK_VALIDATION, Startup, configure, query, startup_slot
+
+
+class RegisteredTaskTests(unittest.TestCase):
+    """Run the real PowerShell validator without registering or modifying any task."""
+
+    def validate(self, trigger, principal="$sid", change=""):
+        # Translate a well-known identity locally so this test is language independent.
+        script = _TASK_VALIDATION + r"""
+$ErrorActionPreference = 'Stop'
+[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
+$sid = 'S-1-5-18'
+$user = [Security.Principal.SecurityIdentifier]::new($sid).Translate([Security.Principal.NTAccount]).Value
+$source = 'AfterburnerStudio.Logon'
+$def = @{
+    RegistrationInfo = @{Source=$source}
+    Actions = @{1=@{Type=0}}
+    Triggers = @{1=@{Type=9}}
+    Principal = @{LogonType=3; RunLevel=1}
+    XmlText = "<Task><Principals><Principal><UserId>PRINCIPAL_ID</UserId></Principal></Principals>
+               <Triggers><LogonTrigger><UserId>TRIGGER_ID</UserId></LogonTrigger></Triggers></Task>"
+}
+CHANGE_DEFINITION
+Assert-StudioDefinition $def
+Write-Output 'accepted'
+"""
+        script = script.replace("PRINCIPAL_ID", principal).replace("TRIGGER_ID", trigger)
+        script = script.replace("CHANGE_DEFINITION", change)
+        shell = Path(os.environ["SystemRoot"]) / "System32/WindowsPowerShell/v1.0/powershell.exe"
+        return subprocess.run([shell, "-NoProfile", "-NonInteractive", "-Command", script],
+                              capture_output=True, text=True, encoding="utf8", timeout=15,
+                              creationflags=subprocess.CREATE_NO_WINDOW)
+
+    def test_same_user_before_and_after_task_scheduler_normalization(self):
+        for principal, trigger in (("$sid", "$sid"), ("$sid", "$user"), ("$user", "$sid")):
+            with self.subTest(principal=principal, trigger=trigger):
+                result = self.validate(trigger, principal)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(result.stdout.strip(), "accepted")
+
+    def test_empty_unknown_and_foreign_users_are_rejected(self):
+        for trigger, principal, detail in (
+            ("", "$sid", "未指定账户"),
+            ("S-1-5-19", "$sid", "登录触发器的账户与当前 Windows 账户不一致"),
+            ("$user", "S-1-5-19", "自启任务的账户与当前 Windows 账户不一致"),
+            (r".\StudioNonexistent41", "$sid", "无法解析"),
+        ):
+            with self.subTest(trigger=trigger, principal=principal):
+                result = self.validate(trigger, principal)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn(detail, result.stderr)
+                self.assertNotIn("CategoryInfo", result.stderr)
+
+    def test_same_user_still_requires_own_logon_task_and_privileges(self):
+        for change, detail in (
+            ("$def.RegistrationInfo.Source = 'Other'", "同名任务"),
+            ("$def.Actions[1].Type = 5", "启动程序操作"),
+            ("$def.Triggers[1].Type = 8", "登录触发器"),
+            ("$def.Principal.LogonType = 5", "登录类型"),
+            ("$def.Principal.RunLevel = 0", "运行权限"),
+        ):
+            with self.subTest(change=change):
+                result = self.validate("$user", change=change)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn(detail, result.stderr)
 
 
 class TaskTests(unittest.TestCase):

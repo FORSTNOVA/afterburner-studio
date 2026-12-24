@@ -27,9 +27,54 @@ def startup_slot(args):
     raise ValueError("自启参数应为 --startup 或 --startup 后跟档位 1 至 5")
 
 
+# Windows can persist a logon trigger as DOMAIN\user even when given a SID.
+# Resolve each field independently. An empty trigger would match any user.
+_TASK_VALIDATION = r"""
+function Stop-StudioTask([string]$reason) {
+    [Console]::Error.WriteLine($reason)
+    exit 1
+}
+function Assert-StudioUser([string]$identity, [string]$field) {
+    if ([string]::IsNullOrWhiteSpace($identity)) {
+        Stop-StudioTask "$($field)未指定账户"
+    }
+    if ($identity -match '^S-\d+(?:-\d+)+$') {
+        $resolved = $identity
+    } else {
+        try {
+            $account = [Security.Principal.NTAccount]::new($identity)
+            $resolved = $account.Translate([Security.Principal.SecurityIdentifier]).Value
+        } catch [Security.Principal.IdentityNotMappedException] {
+            Stop-StudioTask "$($field)的账户无法解析"
+        }
+    }
+    if ($resolved -ne $sid) {
+        Stop-StudioTask "$($field)的账户与当前 Windows 账户不一致"
+    }
+}
+function Assert-StudioDefinition($def) {
+    if ($def.RegistrationInfo.Source -cne $source) {
+        Stop-StudioTask '同名任务不属于 Afterburner Studio'
+    }
+    if ($def.Actions.Count -ne 1 -or $def.Actions.Item(1).Type -ne 0) {
+        Stop-StudioTask '自启任务必须只有一个启动程序操作'
+    }
+    if ($def.Triggers.Count -ne 1 -or $def.Triggers.Item(1).Type -ne 9) {
+        Stop-StudioTask '自启任务必须只有一个登录触发器'
+    }
+    $xml = [xml]$def.XmlText
+    Assert-StudioUser $xml.Task.Principals.Principal.UserId '自启任务'
+    Assert-StudioUser $xml.Task.Triggers.LogonTrigger.UserId '登录触发器'
+    if ($def.Principal.LogonType -ne 3 -or $def.Principal.RunLevel -ne 1) {
+        Stop-StudioTask '自启任务的登录类型或运行权限不符合要求'
+    }
+}
+"""
+
+
 # Pass the absolute executable path as data, never interpolate it into a shell command.
 # The COM API gives a specific error for a missing task, including on localized systems.
-_SCRIPT = r"""
+_SCRIPT = _TASK_VALIDATION + r"""
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
 $service = New-Object -ComObject Schedule.Service
@@ -44,9 +89,7 @@ function Read-StudioTask {
     } catch [System.IO.FileNotFoundException] {
         return $null
     }
-    if ($item.Definition.RegistrationInfo.Source -cne $source) {
-        throw 'Another program owns the task with this name.'
-    }
+    Assert-StudioDefinition $item.Definition
     return $item
 }
 $task = Read-StudioTask
@@ -78,14 +121,6 @@ if ($null -eq $task) {
     Write-Output 'null'
 } else {
     $def = $task.Definition
-    $xml = [xml]$def.XmlText
-    if ($def.Actions.Count -ne 1 -or $def.Actions.Item(1).Type -ne 0 -or
-        $def.Triggers.Count -ne 1 -or $def.Triggers.Item(1).Type -ne 9 -or
-        $xml.Task.Principals.Principal.UserId -ne $sid -or
-        $xml.Task.Triggers.LogonTrigger.UserId -ne $sid -or
-        $def.Principal.LogonType -ne 3 -or $def.Principal.RunLevel -ne 1) {
-        throw 'Unexpected logon task definition. Check Windows Task Scheduler.'
-    }
     $act = $def.Actions.Item(1)
     @{enabled=($task.Enabled -and $def.Triggers.Item(1).Enabled)
       path=$act.Path; arguments=$act.Arguments} | ConvertTo-Json -Compress
@@ -101,7 +136,8 @@ def _run(operation, arguments=""):
         capture_output=True, creationflags=subprocess.CREATE_NO_WINDOW, timeout=15,
     )
     if result.returncode:
-        raise RuntimeError(f"Windows 自启任务操作失败（{operation}）\n{result.stderr.decode('utf8', errors='replace').strip()}")
+        action = {"query": "读取", "save": "保存", "remove": "删除"}[operation]
+        raise RuntimeError(f"{action} Windows 自启任务失败\n{result.stderr.decode('utf8', errors='replace').strip()}")
     data = json.loads(result.stdout)
     if data is None:
         return Startup(False, None, None)
